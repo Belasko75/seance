@@ -52,13 +52,16 @@ const start = [
   [1, 'b', 3, 3], [3, 'a', 3, 3], [5, 'a', 3, 2], [13, 'b', 2, 3], [11, 'b', 0, 3], [7, 'a', 3, 0],
   [2, 'a', 3, 1], [8, 'b', 0, 3], [12, 'a', 2, 2],
   [4, 'a', 3, 3, 1, 9, 8], [6, 'b', 2, 3, 1, 6, 9], [18, 'a', 3, 2, 1, 8, 0],
+  [24, 'b', 3, 3, 1, 10, 9], [25, 'a', 3, 3, 1, 9, 10], [16, 'b', 2, 3, 1, 7, 9], [15, 'a', 3, 2, 1, 6, 7],
+  [9, 'a', 3, 2, 1, 0, 8], [17, 'a', 3, 3, 1, 9, 9], [14, 'b', 2, 3, 1, 8, 7],
 ];
 const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
 
 export function createDemo() {
   const state = {
     uid: 'a',
-    members: [{ id: 'a', name: 'Camille' }, { id: 'b', name: 'Alex' }],
+    members: [{ id: 'a', name: 'Camille', ranking: [] }, { id: 'b', name: 'Alex', ranking: [] }],
+    canRank: true,
     household: { invite_code: 'DEMO', tmdb_key: '', subs: [N, C, P] },
     titles: start.map(([n, by, da, dbb, seen, ra, rb], i) => ({
       ...catalog[n - 1], id: 't' + n, added_by: by, created_at: day(i * 3 + 1), providers_at: day(0),
@@ -79,6 +82,7 @@ export function createDemo() {
     vote: async (id, patch) => { const v = find(id).votes; v.a = { ...v.a, ...patch }; },
     settings: async (patch) => { Object.assign(state.household, patch); },
     rename: async (name) => { state.members[0].name = name; },
+    rank: async (ranking) => { state.members[0].ranking = ranking; },
     watch() {},
   };
   const tmdb = {

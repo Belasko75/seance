@@ -58,3 +58,15 @@ test('idées : tous les critères d’abord, et rien hors critères', async () =
     { people: [{ id: 1 }], themes: ['mafia'] });
   assert.deepEqual(r.map((x) => x.title), ['Training Day', 'Genre']);
 });
+test('classement : notes d’abord, puis ordre manuel, nouveaux titres insérés', async () => {
+  const { rankOf, mixRanks, moved } = await import('../logic.js');
+  const s = (id, a, b) => ({ id, watched_at: id, votes: { a: { rating: a }, b: { rating: b } } });
+  const all = [s('1', 7, 9), s('2', 9, 5), s('3', 8, null), s('4', null, 8)];
+  const names = (l) => l.map((x) => x.id).join('');
+  assert.equal(names(rankOf(all, 'a')), '231');
+  assert.equal(names(rankOf(all, 'a', ['1', '2', 'supprimé'])), '312');
+  assert.equal(names(rankOf(all, 'a', ['4', '2'])), '3142'); // un titre placé sans note compte comme 0
+  assert.equal(names(mixRanks([[all[0], all[1]], [all[0], all[2], all[1]]])), '132');
+  assert.equal(moved(['a', 'b', 'c'], 0, 2).join(''), 'bca');
+  assert.equal(moved(['a', 'b', 'c'], 0, -1).join(''), 'abc');
+});

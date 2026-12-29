@@ -13,7 +13,8 @@ create table public.members (
   user_id      uuid primary key references auth.users on delete cascade,
   household_id uuid not null references public.households on delete cascade,
   name         text not null check (length(trim(name)) between 1 and 30),
-  joined_at    timestamptz not null default clock_timestamp()
+  joined_at    timestamptz not null default clock_timestamp(),
+  ranking      uuid[] not null default '{}' check (cardinality(ranking) <= 5000)
 );
 create index on public.members (household_id);
 
@@ -101,7 +102,7 @@ create policy "changer son vote"    on public.votes for update to authenticated 
 revoke all on public.households, public.members, public.titles, public.votes from anon, authenticated;
 grant select on public.households, public.members, public.titles, public.votes to authenticated;
 grant update (tmdb_key, subs) on public.households to authenticated;
-grant update (name) on public.members to authenticated;
+grant update (name, ranking) on public.members to authenticated;
 grant insert, delete on public.titles to authenticated;
 grant update (status, watched_at, runtime, seasons, poster_path, providers, providers_at) on public.titles to authenticated;
 grant insert, update on public.votes to authenticated;

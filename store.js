@@ -67,7 +67,9 @@ export async function createStore(url, key) {
         for (const v of votes) (byTitle[v.title_id] ||= {})[v.user_id] = v;
         const state = {
           uid, household: h,
-          members: members.map((m) => ({ id: m.user_id, name: m.name })),
+          members: members.map((m) => ({ id: m.user_id, name: m.name, ranking: m.ranking || [] })),
+          // Faux tant que supabase/migration-classement.sql n'a pas été lancé.
+          canRank: members.every((m) => 'ranking' in m),
           titles: titles.map((t) => ({ ...t, votes: byTitle[t.id] || {} })),
         };
         try { localStorage.setItem(CACHE, JSON.stringify(state)); } catch { /* cache facultatif */ }
@@ -87,6 +89,7 @@ export async function createStore(url, key) {
     vote: async (id, patch) => check(await db.from('votes').upsert({ title_id: id, user_id: uid, ...patch })),
     settings: async (patch) => check(await db.from('households').update(patch).eq('id', household)),
     rename: async (name) => check(await db.from('members').update({ name }).eq('user_id', uid)),
+    rank: async (ranking) => check(await db.from('members').update({ ranking }).eq('user_id', uid)),
     watch(onChange) {
       const ch = db.channel('foyer');
       for (const table of ['households', 'members', 'titles', 'votes']) {

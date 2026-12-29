@@ -98,3 +98,32 @@ export function duration(min) {
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ---------- Classement ----------
+// Ordre d'une personne : son ordre manuel, où les titres pas encore placés s'insèrent selon la note.
+// Les titres ni notés ni placés n'y figurent pas.
+export function rankOf(titles, uid, ranking = []) {
+  const byId = new Map(titles.map((t) => [t.id, t]));
+  const order = ranking.map((id) => byId.get(id)).filter(Boolean);
+  const placed = new Set(ranking);
+  const fresh = titles.filter((t) => !placed.has(t.id) && ratingOf(t, uid))
+    .sort((a, b) => ratingOf(b, uid) - ratingOf(a, uid) || ((a.watched_at || '') < (b.watched_at || '') ? 1 : -1));
+  for (const t of fresh) {
+    const i = order.findIndex((o) => ratingOf(o, uid) < ratingOf(t, uid));
+    order.splice(i < 0 ? order.length : i, 0, t);
+  }
+  return order;
+}
+// Classement à deux : moyenne des places. Un titre classé par une seule personne garde sa place.
+export function mixRanks(orders) {
+  const seen = new Map();
+  for (const order of orders) order.forEach((t, i) => seen.set(t, [...(seen.get(t) || []), i]));
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  return [...seen].sort(([ta, a], [tb, b]) => mean(a) - mean(b) || b.length - a.length
+    || average(tb, Object.keys(tb.votes || {})) - average(ta, Object.keys(ta.votes || {}))).map(([t]) => t);
+}
+export function moved(list, from, to) {
+  const next = [...list];
+  next.splice(Math.max(0, Math.min(list.length - 1, to)), 0, ...next.splice(from, 1));
+  return next;
+}

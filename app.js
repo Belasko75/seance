@@ -1,7 +1,7 @@
 import * as cfg from './config.js';
 import { createTmdb, image } from './tmdb.js';
 import {
-  esc, duration, included, desireOf, ratingOf, bothKeen, sortTitles, average, tonight, draw,
+  esc, duration, included, desireOf, ratingOf, bothKeen, sortTitles, average, tonight, draw, rankOf, mixRanks, moved,
 } from './logic.js';
 import { THEMES, themeOf, parseWish } from './themes.js';
 
@@ -14,6 +14,10 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5.5 5.5L20 6.5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>',
+  top: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20V5h6v15M3 20v-9h6M15 20v-6h6v6M2 20h20"/></svg>',
+  up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 
@@ -23,6 +27,7 @@ const ui = {
   tab: 'list', show: '', sort: 'desire', by: '', seenSort: 'seen',
   night: { type: '', max: 0, genre: '', mine: true }, pick: null,
   off: new Set(), // titres décochés pour le tirage
+  rankWho: 'me', rankType: 'movie', editing: false, ranking: null, // ranking : ordre pas encore enregistré
   addMode: 'search', wish: '', found: [], taste: { people: [], themes: [], type: '' }, ideas: null, shown: 8, ideasError: '',
   query: '', results: null, searchError: '', gate: 'signin', sheet: null, confirm: false,
 };
@@ -151,6 +156,109 @@ function viewSeen() {
     <ul class="list">${seen.map((t) => rowHtml(t, scores(t))).join('')}</ul>`;
 }
 
+// ---------- Classement ----------
+const me = () => state.members.find((m) => m.id === state.uid);
+const seenOf = (type) => state.titles.filter((t) => t.status === 'seen' && t.media_type === type);
+const orderOf = (m, type = ui.rankType) => rankOf(seenOf(type), m.id, (m.id === state.uid && ui.ranking) || m.ranking);
+function viewRank() {
+  const o = other(), who = o ? ui.rankWho : 'me', noun = ui.rankType === 'movie' ? 'film' : 'série';
+  const list = who === 'both' ? mixRanks(state.members.map((m) => orderOf(m))) : orderOf(who === 'me' ? me() : o);
+  const editing = ui.editing && who === 'me' && list.length > 1;
+  const seg = (act, cur, xs) => `<div class="glass-seg">${xs.map(([v, l]) => `<button id="${act}-${v}" data-act="${act}" data-v="${v}" ${pressed(cur === v)}>${esc(l)}</button>`).join('')}</div>`;
+  const unrated = who === 'me' ? seenOf(ui.rankType).filter((t) => !list.includes(t)) : [];
+  const mark = (t) => {
+    const r = who === 'both' ? average(t, ids()) : ratingOf(t, who === 'me' ? state.uid : o.id);
+    return r ? `<span class="mark">${r.toLocaleString('fr-FR')}<small>/10</small></span>` : '';
+  };
+  const card = (t, i) => `<li style="z-index:${5 - i}"><button class="card" id="rk-${esc(t.id)}" data-act="open" data-id="${esc(t.id)}"><span class="wash">${poster(t, 'w342')}</span><span class="num">${i + 1}</span>${poster(t, i ? 'w185' : 'w342')}<span class="txt"><strong>${esc(t.title)}</strong><span>${facts(t)}</span></span>${mark(t)}</button></li>`;
+  const line = (t, i) => `<li><button class="line" id="rk-${esc(t.id)}" data-act="open" data-id="${esc(t.id)}"><span class="num">${i + 1}</span>${poster(t)}<span class="txt"><strong>${esc(t.title)}</strong><span>${facts(t)}</span></span>${mark(t)}</button></li>`;
+  const edit = (t, i) => `<li data-rank="${esc(t.id)}"><span class="num">${i + 1}</span>${poster(t)}<span class="txt"><strong>${esc(t.title)}</strong></span>
+    <button class="step" id="up-${esc(t.id)}" data-act="step" data-id="${esc(t.id)}" data-by="-1" aria-label="Monter ${esc(t.title)}" ${i ? '' : 'disabled'}>${ICON.up}</button><button class="step" id="dn-${esc(t.id)}" data-act="step" data-id="${esc(t.id)}" data-by="1" aria-label="Descendre ${esc(t.title)}" ${i < list.length - 1 ? '' : 'disabled'}>${ICON.down}</button><span class="grip" aria-hidden="true">${ICON.grip}</span></li>`;
+  return `${o ? seg('rankWho', who, [['me', 'Moi'], ['other', o.name], ['both', 'Nous deux']]) : ''}
+    <div class="bar">${seg('rankType', ui.rankType, [['movie', 'Films'], ['tv', 'Séries']])}${who === 'me' && list.length > 1 && state.canRank ? `<button class="glass pill" id="edit" data-act="edit">${editing ? 'Terminé' : 'Modifier'}</button>` : ''}</div>
+    ${state.canRank ? '' : '<p class="note">Pour réordonner ton classement, il faut d’abord lancer la petite mise à jour de la base Supabase.</p>'}
+    ${!list.length ? empty('Pas encore de classement', who === 'other' ? `${esc(o.name)} n’a pas encore noté de ${noun}.` : `Marque un titre comme vu et mets ta note : il se place tout seul ici.`)
+    : editing ? `<p class="dim small">Glisse un titre avec la poignée, ou utilise les flèches. Les cinq premiers forment ton top 5.</p><ol class="edit" id="rank">${list.map(edit).join('')}</ol><button class="link" id="reset" data-act="resetRank">Revenir à l’ordre de mes notes</button>`
+      : `<ol class="pile">${list.slice(0, 5).map(card).join('')}</ol>${list.length > 5 ? `<h2>La suite</h2><ol class="lines">${list.slice(5).map((t, i) => line(t, i + 5)).join('')}</ol>` : ''}
+        ${who === 'both' ? '<p class="dim small">Calculé avec la moyenne de vos deux classements.</p>' : ''}`}
+    ${unrated.length && !editing ? `<h2>À noter</h2><p class="dim small">Mets ta note pour les faire entrer dans ton classement.</p><ul class="list">${unrated.map((t) => rowHtml(t, '')).join('')}</ul>` : ''}`;
+}
+// Enregistre après une courte pause : plusieurs flèches d'affilée ne font qu'un envoi.
+let rankTimer;
+function setOrder(list) {
+  const elsewhere = ui.rankType === 'movie' ? 'tv' : 'movie';
+  const kept = new Set(state.titles.filter((t) => t.media_type === elsewhere).map((t) => t.id));
+  ui.ranking = [...((ui.ranking || me().ranking).filter((id) => kept.has(id))), ...list.map((t) => t.id)];
+  clearTimeout(rankTimer);
+  rankTimer = setTimeout(flushRank, 600);
+}
+async function flushRank() {
+  clearTimeout(rankTimer);
+  const sent = ui.ranking;
+  if (!sent) return;
+  try {
+    await store.rank(sent);
+    me().ranking = sent;
+    if (ui.ranking === sent) ui.ranking = null;
+  } catch (err) {
+    if (ui.ranking === sent) { ui.ranking = null; toast(err.message); render(); }
+  }
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function glide(change) {
+  const top = () => new Map([...document.querySelectorAll('#rank li')].map((li) => [li.dataset.rank, li.getBoundingClientRect().top]));
+  const before = top();
+  change();
+  if (calm.matches) return;
+  for (const [id, y] of top()) {
+    const d = before.get(id) - y;
+    if (d) document.querySelector(`#rank li[data-rank="${CSS.escape(id)}"]`).animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+}
+// Glisser-déposer au doigt : la ligne suit, les autres s'écartent.
+let drag = null;
+document.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('.grip');
+  if (!grip || drag || e.button) return;
+  e.preventDefault();
+  const rows = [...document.querySelectorAll('#rank li')], li = grip.closest('li'), from = rows.indexOf(li);
+  const mid = rows.map((r) => { const b = r.getBoundingClientRect(); return b.top + scrollY + b.height / 2; });
+  drag = { id: e.pointerId, rows, li, from, to: from, mid, h: li.offsetHeight, y: e.clientY, start: e.clientY + scrollY };
+  grip.setPointerCapture(e.pointerId);
+  li.classList.add('held');
+  $('#rank').classList.add('dragging');
+  drag.frame = requestAnimationFrame(dragStep);
+});
+function dragStep() {
+  if (!drag) return;
+  const edge = 110, { y, rows, mid, from, li, h } = drag;
+  if (y < edge) scrollBy(0, (y - edge) / 7); else if (y > innerHeight - edge) scrollBy(0, (y - innerHeight + edge) / 7);
+  const last = rows.length - 1;
+  const dy = Math.max(mid[0] - mid[from], Math.min(mid[last] - mid[from], y + scrollY - drag.start)), c = mid[from] + dy;
+  let to = from;
+  while (to < last && c > mid[to + 1] - h / 2) to++;
+  while (to > 0 && c < mid[to - 1] + h / 2) to--;
+  drag.to = to;
+  rows.forEach((r, i) => { if (r !== li) r.style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : ''; });
+  li.style.transform = `translateY(${dy}px)`;
+  drag.frame = requestAnimationFrame(dragStep);
+}
+document.addEventListener('pointermove', (e) => { if (drag && e.pointerId === drag.id) drag.y = e.clientY; });
+function drop(e, keep) {
+  if (!drag || e.pointerId !== drag.id) return;
+  cancelAnimationFrame(drag.frame);
+  if (keep) dragStep();
+  const { from, to, frame } = drag;
+  cancelAnimationFrame(drag.frame || frame);
+  // On repart de l'ordre affiché : la liste a pu être rechargée pendant le geste.
+  const order = drag.rows.map((r) => byId(r.dataset.rank)).filter(Boolean);
+  drag = null;
+  if (keep && to !== from) setOrder(moved(order, from, to));
+  render();
+}
+document.addEventListener('pointerup', (e) => drop(e, true));
+document.addEventListener('pointercancel', (e) => drop(e, false));
+
 const viewAdd = () => `<div class="seg mode"><button id="m-search" data-act="mode" data-v="search" ${pressed(ui.addMode === 'search')}>Chercher</button><button id="m-ideas" data-act="mode" data-v="ideas" ${pressed(ui.addMode === 'ideas')}>Proposer</button></div>
   ${ui.addMode === 'ideas'
     ? `<label for="wish">Qu’est-ce que tu aimes ?</label><input id="wish" type="search" enterkeyhint="search" autocomplete="off" placeholder="Denzel Washington, mafia…" value="${esc(ui.wish)}">`
@@ -216,15 +324,16 @@ function viewGate() {
     <button type="button" class="link" data-act="gate" data-v="${up ? 'signin' : 'signup'}">${up ? 'J’ai déjà un compte' : 'Créer un compte'}</button></form></div>`;
 }
 
-const TABS = [['list', 'À voir', 'list'], ['night', 'Ce soir', 'dice'], ['add', 'Ajouter', 'plus'], ['seen', 'Vus', 'check']];
+const TABS = [['list', 'À voir', 'list'], ['night', 'Ce soir', 'dice'], ['add', 'Ajouter', 'plus'], ['seen', 'Vus', 'check'], ['rank', 'Top 5', 'top']];
 function render() {
+  if (drag) return; // ne pas redessiner sous le doigt
   if (!state) return paint(app, viewGate());
   // Pendant la recherche, seule la liste de résultats change : le clavier reste ouvert.
   if (ui.tab === 'add' && $('#results') && app.dataset.tab === 'add') paint($('#results'), resultsHtml());
   else {
-    const head = { list: 'À voir', night: 'On regarde quoi ce soir ?', add: 'Ajouter', seen: 'Vus' }[ui.tab];
-    const view = { list: viewList, night: viewNight, add: viewAdd, seen: viewSeen }[ui.tab]();
-    paint(app, `<header><h1>${head}</h1><button class="icon" id="gear" data-act="settings" aria-label="Réglages">${ICON.gear}</button></header>
+    const head = { list: 'À voir', night: 'On regarde quoi ce soir ?', add: 'Ajouter', seen: 'Vus', rank: 'Classement' }[ui.tab];
+    const view = { list: viewList, night: viewNight, add: viewAdd, seen: viewSeen, rank: viewRank }[ui.tab]();
+    paint(app, `<header><h1>${head}</h1><button class="icon glass" id="gear" data-act="settings" aria-label="Réglages">${ICON.gear}</button></header>
       ${store.demo ? '<p class="note">Démo : personnes, notes et plateformes d’exemple. Rien n’est enregistré.</p>' : ''}
       ${state.offline ? '<p class="note">Hors ligne : voici la dernière version connue de la liste.</p>' : ''}
       ${!other() && ui.tab === 'list' ? `<div class="note">Invite la deuxième personne avec ce code : <span class="code">${esc(state.household.invite_code)}</span></div>` : ''}
@@ -236,7 +345,7 @@ function render() {
 }
 
 // ---------- Fiche et réglages ----------
-const closeBtn = `<button class="close" id="close" data-act="close" aria-label="Fermer">${ICON.close}</button>`;
+const closeBtn = `<button class="close glass" id="close" data-act="close" aria-label="Fermer">${ICON.close}</button>`;
 function sheetTitle(t) {
   const me = state.uid, o = other(), p = t.providers || {}, seen = t.status === 'seen';
   const line = (label, ps) => (ps?.length ? `<div><dt>${label}</dt><dd>${ps.map((x) => (subs().includes(x.n) ? `<strong>${esc(x.n)}</strong>` : esc(x.n))).join(', ')}</dd></div>` : '');
@@ -408,7 +517,7 @@ async function enter() {
 // ---------- Actions ----------
 const act = {
   tab({ v }) {
-    ui.tab = v; ui.pick = null; app.dataset.tab = '';
+    ui.tab = v; ui.pick = null; ui.editing = false; app.dataset.tab = '';
     if (v === 'add') { ui.query = ui.wish = ''; ui.results = null; ui.found = []; }
     render(); scrollTo(0, 0);
     if (v === 'add') (ui.addMode === 'ideas' ? findIdeas : search)();
@@ -438,6 +547,14 @@ const act = {
   draw() { ui.pick = draw(ticked(), ids(), ui.pick)?.id; render(); scrollTo(0, 0); },
   open({ id }) { open(id); },
   close() { sheet.close(); },
+  rankWho({ v }) { ui.rankWho = v; ui.editing = false; render(); },
+  rankType({ v }) { ui.rankType = v; render(); },
+  edit() { ui.editing = !ui.editing; render(); },
+  step({ id, by }) {
+    const list = orderOf(me()), i = list.findIndex((t) => t.id === id);
+    glide(() => { setOrder(moved(list, i, i + Number(by))); render(); });
+  },
+  resetRank() { glide(() => { setOrder([]); render(); }); toast('Classement remis dans l’ordre de tes notes.'); },
   settings() { open('settings'); loadPlatforms(); },
   more() { allPlatforms = true; renderSheet(); },
   wish({ v }) { const id = ui.sheet; return save(() => store.vote(id, { desire: Number(v) })); },
@@ -522,6 +639,7 @@ document.addEventListener('submit', async (e) => {
   go.disabled = false;
 });
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushRank();
   if (!document.hidden && state && !store.demo) reload().catch(() => {});
 });
 

@@ -43,6 +43,7 @@ Le dossier est un site statique, sans compilation. Il doit être servi en HTTPS 
 | `themes.js` | thèmes en français pour les idées |
 | `store.js` | données partagées et synchronisation |
 | `demo.js` | données d'exemple |
-| `supabase/schema.sql` | tables et règles de sécurité |
+| `supabase/schema.sql` | tables et règles de sécurité (nouvelle installation) |
+| `supabase/migration-classement.sql` | ajoute le classement à une base créée avant cette fonction |
 
-`vendor/supabase.js` (MIT) et `fonts/familjen.woff2` (OFL) sont des copies locales de bibliothèques libres.
+`vendor/supabase.js` (MIT) est une copie locale d'une bibliothèque libre.

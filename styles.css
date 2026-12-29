@@ -148,6 +148,33 @@ label, .label { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 6
 .row .why { margin-top: 4px; color: var(--ink); }
 .row .clamp { margin-top: 4px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
+/* Découvrir */
+.modes { margin-bottom: 12px; }
+.deck { position: relative; width: min(100%, calc(var(--h) * .74)); height: var(--h); margin: 12px auto 0; --h: clamp(270px, calc(100dvh - 366px - var(--extra, 0px) - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 580px); }
+.note ~ main { --extra: 76px; }
+.swipe { position: absolute; inset: 0; border-radius: 30px; overflow: hidden; color: #fff; background: #1c1924; box-shadow: 0 10px 30px rgb(10 6 20 / .3), inset 0 0 0 .5px rgb(255 255 255 / .3); transform: translateY(calc(var(--i) * 11px)) scale(calc(1 - var(--i) * .05)); transform-origin: 50% 100%; user-select: none; -webkit-user-select: none; }
+.swipe[data-key] { cursor: grab; touch-action: pan-y; }
+.swipe .poster { position: absolute; inset: 0; height: 100%; aspect-ratio: auto; border-radius: 0; }
+.swipe .poster img { pointer-events: none; }
+.swipe .poster b { display: none; }
+.info { position: absolute; inset: auto 0 0; display: grid; gap: 4px; max-height: 100%; padding: 56px 20px 26px; background: linear-gradient(transparent, rgb(10 7 16 / .78) 45%, rgb(10 7 16 / .92)); }
+.info h2 { font-size: 27px; }
+.info p { font-size: 14px; color: #e4e0ec; }
+.info.full { inset: 0; align-content: end; overflow-y: auto; background: linear-gradient(rgb(10 7 16 / .35), rgb(10 7 16 / .92) 55%); }
+.info .plot { margin-top: 4px; font-size: 15px; }
+.info .more { justify-self: start; min-height: 44px; font-size: 15px; font-weight: 600; }
+.glass-tag { justify-self: start; margin-bottom: 4px; padding: 5px 12px; border-radius: 16px; font-weight: 600; background: rgb(255 255 255 / .2); -webkit-backdrop-filter: blur(16px) saturate(1.8); backdrop-filter: blur(16px) saturate(1.8); box-shadow: inset 0 1px 0 rgb(255 255 255 / .45), inset 0 0 0 .5px rgb(255 255 255 / .2); }
+.stamp { position: absolute; z-index: 2; top: 50%; left: 50%; width: 96px; height: 96px; margin: -78px 0 0 -48px; display: grid; place-items: center; border-radius: 50%; background: rgb(20 16 30 / .72); box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), inset 0 0 0 .5px rgb(255 255 255 / .3); opacity: 0; pointer-events: none; }
+.stamp svg { width: 46px; height: 46px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.stamp.yes { opacity: var(--yes, 0); } .stamp.no { opacity: var(--no, 0); }
+.to-yes .stamp.yes, .to-no .stamp.no { opacity: 1; }
+.wait { position: absolute; inset: 0; display: grid; place-content: center; border-radius: 30px; background: var(--field); }
+.throw { position: relative; z-index: 4; display: flex; justify-content: center; align-items: center; gap: 20px; margin-top: -8px; }
+.throw button { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; }
+.throw .big { width: 66px; height: 66px; }
+.throw svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.throw .big svg { width: 31px; height: 31px; }
+
 /* Classement */
 ol { list-style: none; margin: 0; padding: 0; }
 .bar { display: flex; gap: 10px; margin: 12px 0 18px; }

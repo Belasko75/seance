@@ -70,3 +70,9 @@ test('classement : notes d’abord, puis ordre manuel, nouveaux titres insérés
   assert.equal(moved(['a', 'b', 'c'], 0, 2).join(''), 'bca');
   assert.equal(moved(['a', 'b', 'c'], 0, -1).join(''), 'abc');
 });
+test('découvrir : sources alternées, sans doublon ni titre connu', async () => {
+  const { mixDeck, keyOf } = await import('../logic.js');
+  const m = (tmdb_id, media_type = 'movie') => ({ tmdb_id, media_type });
+  const out = mixDeck([[m(1), m(2), m(3)], [m(4), m(1)], [m(1, 'tv')]], ['movie-3']);
+  assert.deepEqual(out.map(keyOf), ['movie-1', 'movie-4', 'tv-1', 'movie-2']);
+});

@@ -107,6 +107,31 @@ export function createTmdb(key, region) {
       })));
       return rankIdeas([...found.values()].filter((c) => c.votes_n >= 40), { people, themes });
     },
+    // Cartes à trier : un tableau par source. likes : titres de votre bibliothèque.
+    async discover({ src, likes, page }) {
+      const iso = (days) => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+      const pick = (rs, why, mt) => rs.filter((r) => ['movie', 'tv'].includes(mt || r.media_type) && r.poster_path && !(r.genre_ids || []).some((g) => NOISE.includes(g)))
+        .map((r) => ({ ...brief(r, mt), why }));
+      const sources = {
+        // 5 titres de la bibliothèque par page, en alternant leurs recommandations.
+        async list() {
+          const base = likes.slice((page - 1) * 5, page * 5);
+          const all = await Promise.all(base.map(async (l) => pick((await get(`/${l.media_type}/${l.tmdb_id}/recommendations`)).results, `Dans l’esprit de ${l.title}`, l.media_type)));
+          return Array.from({ length: 20 }, (_, i) => all.map((g) => g[i])).flat().filter(Boolean);
+        },
+        trend: async () => pick((await get('/trending/all/week', { page })).results, 'Tendance de la semaine'),
+        async fresh() {
+          const q = { page, sort_by: 'popularity.desc', include_adult: 'false' };
+          const [m, t] = await Promise.all([
+            get('/discover/movie', { ...q, region, with_release_type: '2|3|4', 'release_date.gte': iso(75), 'release_date.lte': iso(0) }),
+            get('/discover/tv', { ...q, 'first_air_date.gte': iso(120), 'first_air_date.lte': iso(0) }),
+          ]);
+          const [ms, ts] = [pick(m.results, 'Nouveau film', 'movie'), pick(t.results, 'Nouvelle série', 'tv')];
+          return ms.flatMap((x, i) => [x, ts[i]]).concat(ts.slice(ms.length)).filter(Boolean);
+        },
+      };
+      return Promise.all((src ? [src] : ['list', 'trend', 'fresh']).map((s) => sources[s]()));
+    },
     async platforms() {
       const all = await Promise.all(['movie', 'tv'].map((t) => get(`/watch/providers/${t}`, { watch_region: region })));
       const rank = new Map();

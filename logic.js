@@ -127,3 +127,17 @@ export function moved(list, from, to) {
   next.splice(Math.max(0, Math.min(list.length - 1, to)), 0, ...next.splice(from, 1));
   return next;
 }
+
+// ---------- Découvrir ----------
+export const keyOf = (t) => `${t.media_type}-${t.tmdb_id}`;
+// Alterne les sources (votre liste, tendances, nouveautés) sans doublon ni titre déjà connu.
+export function mixDeck(groups, known) {
+  const out = [], seen = new Set(known);
+  for (let i = 0; groups.some((g) => i < g.length); i++) {
+    for (const g of groups) {
+      const c = g[i];
+      if (c && !seen.has(keyOf(c))) { seen.add(keyOf(c)); out.push(c); }
+    }
+  }
+  return out;
+}

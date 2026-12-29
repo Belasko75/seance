@@ -1,7 +1,7 @@
 import * as cfg from './config.js';
 import { createTmdb, image } from './tmdb.js';
 import {
-  esc, duration, included, desireOf, ratingOf, bothKeen, sortTitles, average, tonight, draw, rankOf, mixRanks, moved,
+  esc, duration, included, desireOf, ratingOf, bothKeen, sortTitles, average, tonight, draw, rankOf, mixRanks, moved, keyOf, mixDeck,
 } from './logic.js';
 import { THEMES, themeOf, parseWish } from './themes.js';
 
@@ -18,6 +18,7 @@ const ICON = {
   up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>',
   down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
   grip: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 010 11h-3"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 
@@ -28,6 +29,7 @@ const ui = {
   night: { type: '', max: 0, genre: '', mine: true }, pick: null,
   off: new Set(), // titres décochés pour le tirage
   rankWho: 'me', rankType: 'movie', editing: false, ranking: null, // ranking : ordre pas encore enregistré
+  deck: { src: '', cards: [], page: 0, end: false, loading: false, error: '' }, last: null, full: false,
   addMode: 'search', wish: '', found: [], taste: { people: [], themes: [], type: '' }, ideas: null, shown: 8, ideasError: '',
   query: '', results: null, searchError: '', gate: 'signin', sheet: null, confirm: false,
 };
@@ -259,12 +261,13 @@ function drop(e, keep) {
 document.addEventListener('pointerup', (e) => drop(e, true));
 document.addEventListener('pointercancel', (e) => drop(e, false));
 
-const viewAdd = () => `<div class="seg mode"><button id="m-search" data-act="mode" data-v="search" ${pressed(ui.addMode === 'search')}>Chercher</button><button id="m-ideas" data-act="mode" data-v="ideas" ${pressed(ui.addMode === 'ideas')}>Proposer</button></div>
-  ${ui.addMode === 'ideas'
+const viewAdd = () => `<div class="glass-seg modes"><button id="m-search" data-act="mode" data-v="search" ${pressed(ui.addMode === 'search')}>Chercher</button><button id="m-ideas" data-act="mode" data-v="ideas" ${pressed(ui.addMode === 'ideas')}>Proposer</button><button id="m-swipe" data-act="mode" data-v="swipe" ${pressed(ui.addMode === 'swipe')}>Découvrir</button></div>
+  ${ui.addMode === 'swipe' ? '' : ui.addMode === 'ideas'
     ? `<label for="wish">Qu’est-ce que tu aimes ?</label><input id="wish" type="search" enterkeyhint="search" autocomplete="off" placeholder="Denzel Washington, mafia…" value="${esc(ui.wish)}">`
     : `<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Titre d’un film ou d’une série" aria-label="Rechercher un titre" value="${esc(ui.query)}">`}<div id="results">${resultsHtml()}</div>`;
 function resultsHtml() {
   if (!tmdb) return `<div class="empty"><h2>Il manque la clé TMDB</h2><p>Elle sert à trouver les affiches, les résumés et les plateformes. Elle est gratuite et se règle une seule fois.</p><button class="btn" data-act="settings">Ouvrir les réglages</button></div>`;
+  if (ui.addMode === 'swipe') return deckHtml();
   if (ui.addMode === 'ideas') return ideasHtml();
   if (ui.searchError) return `<p class="error" style="margin-top:18px">${esc(ui.searchError)}</p>`;
   if (!ui.results) return '<p class="dim" style="margin-top:18px">Recherche…</p>';
@@ -325,11 +328,17 @@ function viewGate() {
 }
 
 const TABS = [['list', 'À voir', 'list'], ['night', 'Ce soir', 'dice'], ['add', 'Ajouter', 'plus'], ['seen', 'Vus', 'check'], ['rank', 'Top 5', 'top']];
+let shownDeck = '';
 function render() {
-  if (drag) return; // ne pas redessiner sous le doigt
+  if (drag || swipe) return; // ne pas redessiner sous le doigt
   if (!state) return paint(app, viewGate());
   // Pendant la recherche, seule la liste de résultats change : le clavier reste ouvert.
-  if (ui.tab === 'add' && $('#results') && app.dataset.tab === 'add') paint($('#results'), resultsHtml());
+  if (ui.tab === 'add' && $('#results') && app.dataset.tab === 'add') {
+    // Rien de neuf : on ne touche pas aux cartes, pour éviter tout clignotement.
+    const html = resultsHtml();
+    if (ui.addMode !== 'swipe' || html !== shownDeck) paint($('#results'), html);
+    shownDeck = ui.addMode === 'swipe' ? html : '';
+  }
   else {
     const head = { list: 'À voir', night: 'On regarde quoi ce soir ?', add: 'Ajouter', seen: 'Vus', rank: 'Classement' }[ui.tab];
     const view = { list: viewList, night: viewNight, add: viewAdd, seen: viewSeen, rank: viewRank }[ui.tab]();
@@ -435,6 +444,151 @@ async function search() {
   }
   if (state && ui.tab === 'add') render();
 }
+// ---------- Découvrir ----------
+const startAdd = () => ({ ideas: findIdeas, swipe: loadDeck, search })[ui.addMode]();
+const newDeck = (src) => ({ src, cards: [], page: 0, end: false, loading: false, error: '' });
+// Les refus sont propres à chacun et restent sur son téléphone.
+const passedKey = () => `seance-refus-${state.uid}`;
+let passed = null, swipe = null, swipedAt = 0;
+function loadPassed() {
+  if (passed) return;
+  passed = new Set();
+  try { if (!store.demo) passed = new Set(JSON.parse(localStorage.getItem(passedKey())) || []); } catch { /* refus non mémorisés */ }
+}
+function savePassed() {
+  try { if (!store.demo) localStorage.setItem(passedKey(), JSON.stringify([...passed].slice(-3000))); } catch { /* facultatif */ }
+}
+async function loadDeck() {
+  loadPassed();
+  const d = ui.deck;
+  d.cards = d.cards.filter((c) => !inList(c));
+  if (!tmdb || d.loading || d.end || d.cards.length > 4) return render();
+  Object.assign(d, { loading: true, error: '' });
+  render();
+  // Vos mieux notés d'abord, puis vos envies, puis le reste de la bibliothèque.
+  const heart = (t) => average(t, ids()) || ids().reduce((s, i) => s + desireOf(t, i), 0) * 1.2;
+  const likes = [...state.titles].sort((a, b) => heart(b) - heart(a));
+  try {
+    // Beaucoup de titres déjà vus passer : on tourne quelques pages avant de renoncer.
+    for (let n = 0; n < 4 && d.cards.length < 6 && !d.end; n++) {
+      const groups = await tmdb.discover({ src: d.src, likes, page: ++d.page });
+      if (d !== ui.deck) return;
+      if (!groups.some((g) => g.length)) d.end = true;
+      d.cards.push(...mixDeck(groups, [...passed, ...state.titles.map(keyOf), ...d.cards.map(keyOf)]));
+    }
+  } catch (err) {
+    d.page--;
+    d.error = err instanceof TypeError ? 'Pas de connexion. Réessaie dans un instant.' : err.message;
+  }
+  d.loading = false;
+  if (d === ui.deck) { render(); fillCards(); }
+}
+// Durée et plateformes des prochaines cartes, chargées un peu en avance.
+async function fillCards() {
+  const d = ui.deck, next = d.cards.slice(0, 3).filter((c) => !c.providers && !c.asked);
+  await Promise.all(next.map(async (c) => {
+    c.asked = true;
+    try { Object.assign(c, await tmdb.details(c.media_type, c.tmdb_id)); } catch { c.asked = false; }
+  }));
+  if (next.length && d === ui.deck && ui.tab === 'add' && ui.addMode === 'swipe') render();
+}
+function deckHtml() {
+  const d = ui.deck, cards = d.cards.slice(0, 3);
+  const chips = [['', 'Pour vous'], ['list', 'Selon votre liste'], ['trend', 'Tendances'], ['fresh', 'Nouveautés']];
+  const card = (c, i) => `<article class="swipe" style="z-index:${3 - i};--i:${i}" ${i ? 'aria-hidden="true"' : `data-act="full" data-key="${keyOf(c)}"`}>${poster(c, 'w500')}
+    ${i ? '' : `<span class="stamp yes">${ICON.check}</span><span class="stamp no">${ICON.close}</span>
+    <div class="info${ui.full ? ' full' : ''}"><p class="glass-tag">${esc(c.why)}</p><h2>${esc(c.title)}</h2><p>${facts(c)}</p>${c.providers ? `<p>${esc(names((included(c, subs()).length ? included(c, subs()) : c.providers.sub).slice(0, 2)) || (c.providers.rent.length || c.providers.buy.length ? 'Location ou achat' : 'Pas encore sur une plateforme'))}</p>` : ''}
+      ${c.overview ? `${ui.full ? `<p class="plot">${esc(c.overview)}</p>` : ''}<button class="more" id="full" data-act="full" aria-expanded="${ui.full}">${ui.full ? 'Réduire' : 'Lire le résumé'}</button>` : ''}</div>`}</article>`;
+  const body = d.error && !cards.length ? `<div class="empty"><h2>Impossible de charger</h2><p>${esc(d.error)}</p><button class="btn" data-act="retryDeck">Réessayer</button></div>`
+    : cards.length ? `<div class="deck">${cards.map(card).join('')}</div>`
+      : d.loading || !d.end ? '<div class="deck"><p class="dim wait">Préparation des cartes…</p></div>'
+        : `<div class="empty"><h2>Tu as fait le tour</h2><p>Reviens plus tard pour les prochaines sorties, ou change de sélection.</p>${passed?.size ? '<button class="btn alt" data-act="forget">Revoir les titres refusés</button>' : ''}</div>`;
+  return `<div class="chips strip">${chips.map(([v, l]) => `<button class="chip" id="src-${v}" data-act="src" data-v="${v}" ${pressed(d.src === v)}>${l}</button>`).join('')}</div>${body}
+    ${cards.length || ui.last ? `<div class="throw"><button class="glass big" id="no" data-act="no" aria-label="Non, passer ce titre" ${cards.length ? '' : 'disabled'}>${ICON.close}</button><button class="glass" id="undo" data-act="undo" aria-label="Annuler le dernier choix" ${ui.last ? '' : 'disabled'}>${ICON.undo}</button><button class="glass big" id="yes" data-act="yes" aria-label="Oui, ajouter à la bibliothèque" ${cards.length ? '' : 'disabled'}>${ICON.plus}</button></div>` : ''}`;
+}
+const tilt = (x) => `translateX(${x}px) rotate(${x / 20}deg)`;
+async function throwCard(dir, from = 0) {
+  const d = ui.deck, c = d.cards[0], el = $('.swipe[data-key]');
+  if (!c || !el || swipe?.flying) return;
+  swipe = { flying: true };
+  el.classList.add(dir > 0 ? 'to-yes' : 'to-no');
+  if (!calm.matches) {
+    await el.animate([{ transform: tilt(from) }, { transform: tilt(dir * (innerWidth + 120)) }], { duration: 300, easing: 'cubic-bezier(.4,0,.7,.6)', fill: 'forwards' }).finished.catch(() => {});
+  }
+  swipe = null; swipedAt = Date.now(); ui.full = false;
+  d.cards.shift();
+  const last = ui.last = { c, dir };
+  if (dir < 0) { passed.add(keyOf(c)); savePassed(); }
+  render();
+  loadDeck().then(fillCards);
+  if (dir > 0) {
+    last.job = (async () => {
+      try {
+        const full = c.providers ? c : await mustDetail(c.media_type, c.tmdb_id);
+        const { tmdb_id, media_type, title, year, poster_path, overview, runtime = null, seasons = null, genres, providers } = full;
+        await store.add({ tmdb_id, media_type, title, year, poster_path, overview, runtime, seasons, genres, providers, providers_at: new Date().toISOString() });
+        toast(`${c.title} est dans votre liste.`);
+        await reload();
+      } catch (err) {
+        if (ui.last === last) ui.last = null;
+        // Échec : la carte revient, rien n'est perdu.
+        if (d === ui.deck && !inList(c)) d.cards.unshift(c);
+        toast(err.message); render();
+      }
+    })();
+  }
+}
+async function undoCard() {
+  const last = ui.last;
+  if (!last || swipe) return;
+  ui.last = null;
+  if (last.dir < 0) { passed.delete(keyOf(last.c)); savePassed(); } else {
+    await last.job;
+    const t = inList(last.c);
+    if (!t) return render();
+    if (!await save(() => store.remove(t.id))) { ui.last = last; return render(); }
+  }
+  ui.deck.cards = [last.c, ...ui.deck.cards.filter((c) => keyOf(c) !== keyOf(last.c))];
+  render();
+  const el = $('.swipe[data-key]');
+  if (el && !calm.matches) el.animate([{ transform: tilt(last.dir * innerWidth) }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+}
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.swipe[data-key]');
+  if (!el || swipe || e.button || !e.isPrimary) return;
+  swipe = { id: e.pointerId, el, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, on: false };
+});
+document.addEventListener('pointermove', (e) => {
+  const s = swipe;
+  if (!s || e.pointerId !== s.id) return;
+  s.dx = e.clientX - s.x;
+  if (!s.on) {
+    if (Math.abs(s.dx) < 8 || Math.abs(s.dx) < Math.abs(e.clientY - s.y)) return;
+    s.on = true;
+    s.el.setPointerCapture(s.id);
+  }
+  s.el.style.transform = tilt(s.dx);
+  s.el.style.setProperty('--yes', Math.max(0, Math.min(1, s.dx / 90)));
+  s.el.style.setProperty('--no', Math.max(0, Math.min(1, -s.dx / 90)));
+});
+function letGo(e, keep) {
+  const s = swipe;
+  if (!s || e.pointerId !== s.id) return;
+  swipe = null;
+  if (!s.on) return render();
+  swipedAt = Date.now();
+  const speed = s.dx / Math.max(1, e.timeStamp - s.t); // px/ms : un geste vif suffit
+  if (keep && (Math.abs(s.dx) > 95 || (Math.abs(speed) > 0.55 && Math.abs(s.dx) > 35))) return throwCard(Math.sign(s.dx), s.dx);
+  s.el.style.transform = ''; s.el.style.removeProperty('--yes'); s.el.style.removeProperty('--no');
+  if (!calm.matches) s.el.animate([{ transform: tilt(s.dx) }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,1.3,.4,1)' });
+}
+document.addEventListener('pointerup', (e) => letGo(e, true));
+document.addEventListener('pointercancel', (e) => letGo(e, false));
+document.addEventListener('keydown', (e) => {
+  if (ui.tab !== 'add' || ui.addMode !== 'swipe' || sheet.open || !$('.swipe[data-key]')) return;
+  if (e.key === 'ArrowLeft') throwCard(-1); else if (e.key === 'ArrowRight') throwCard(1);
+});
+
 // ---------- Idées ----------
 const TASTE = 'seance-gouts';
 try {
@@ -520,9 +674,16 @@ const act = {
     ui.tab = v; ui.pick = null; ui.editing = false; app.dataset.tab = '';
     if (v === 'add') { ui.query = ui.wish = ''; ui.results = null; ui.found = []; }
     render(); scrollTo(0, 0);
-    if (v === 'add') (ui.addMode === 'ideas' ? findIdeas : search)();
+    if (v === 'add') startAdd();
   },
-  mode({ v }) { ui.addMode = v; app.dataset.tab = ''; render(); if (v === 'ideas') findIdeas(); else search(); },
+  mode({ v }) { ui.addMode = v; app.dataset.tab = ''; render(); startAdd(); },
+  src({ v }) { ui.deck = newDeck(v); ui.last = null; render(); return loadDeck(); },
+  full() { if (Date.now() - swipedAt > 350) { ui.full = !ui.full; render(); } },
+  no() { return throwCard(-1); },
+  yes() { return throwCard(1); },
+  undo() { return undoCard(); },
+  retryDeck() { return loadDeck(); },
+  forget() { passed.clear(); savePassed(); ui.deck = newDeck(ui.deck.src); render(); return loadDeck(); },
   like({ themeId, person, name }) {
     const g = ui.taste;
     if (themeId) g.themes.push(themeId); else g.people.push({ id: Number(person), name });

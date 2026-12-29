@@ -1,5 +1,5 @@
 // Réseau d'abord (les mises à jour arrivent tout de suite), cache si hors ligne.
-const CACHE = 'seance-v3';
+const CACHE = 'seance-v4';
 const SHELL = ['./', 'app.js', 'logic.js', 'themes.js', 'tmdb.js', 'store.js', 'demo.js', 'config.js',
   'styles.css', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 

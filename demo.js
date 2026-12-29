@@ -97,6 +97,12 @@ export function createDemo() {
         people: p.filter((n) => who.some((w) => w.name === n)), strong: th.filter((x) => themes.includes(x)).map((x) => themeOf(x).label),
       };
     }), { people: who, themes }),
+    discover: async ({ src, page }) => {
+      if (page > 1) return [];
+      const of = (ns, why) => ns.map((n) => ({ ...catalog[n - 1], why }));
+      const all = { list: of([19, 23, 20], 'Dans l’esprit de Les Affranchis'), trend: of([22, 10], 'Tendance de la semaine'), fresh: of([21], 'Nouveau film') };
+      return src ? [all[src]] : Object.values(all);
+    },
     platforms: async () => [N, P, D, C, M, A, 'Paramount Plus', 'Crunchyroll'],
   };
   return { store, tmdb };
